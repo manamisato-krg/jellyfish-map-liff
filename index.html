@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LIFF接続テスト</title>
+    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <style>
+      body { font-family: -apple-system, sans-serif; padding: 16px; line-height: 1.7; }
+      #out { white-space: pre-wrap; word-break: break-all; background: #f4f4f4;
+             padding: 12px; border-radius: 8px; font-size: 14px; }
+      .ms { font-size: 24px; font-weight: bold; }
+    </style>
+  </head>
+  <body>
+    <h3>LIFF接続テスト</h3>
+    <div id="out">起動中...</div>
+
+    <script>
+      // ▼▼▼ ここ2行だけ、ご自分の値に書き換えてください ▼▼▼
+      const LIFF_ID  = '2010758249-AYD6mxoZ';                 // 例: 2001234567-AbCdEfGh
+      const EXEC_URL = 'https://script.google.com/macros/s/AKfycbwISn3Ac74HIN1TcxJwH6l5Mv3MNRd_VDHyfZdfm6Pjl8tsx2YMyMGjszNFA0DXvH3TQw/exec';           // 例: https://script.google.com/macros/s/xxxx/exec
+      // ▲▲▲ 書き換えるのはここまで ▲▲▲
+
+      const out = document.getElementById('out');
+      const show = (s) => { out.innerHTML = s; };
+
+      (async () => {
+        try {
+          show('① liff.init 開始');
+          const initStart = performance.now();
+          await liff.init({ liffId: LIFF_ID });
+          const initMs = Math.round(performance.now() - initStart);
+          show('② liff.init 完了 (' + initMs + ' ms)');
+
+          if (!liff.isLoggedIn()) { show('③ 未ログイン→login()'); liff.login(); return; }
+
+          const t0 = performance.now();
+          const token = liff.getAccessToken();
+          show('④ token取得: ' + (token ? 'OK' : 'null') + ' / fetch開始');
+          if (!token) { show('アクセストークンが取得できませんでした'); return; }
+
+          const res = await fetch(EXEC_URL + '?api=check&token=' + encodeURIComponent(token));
+          const text = await res.text();
+          const ms = Math.round(performance.now() - t0);
+
+          show(
+            '<div class="ms">' + ms + ' ms</div>' +
+            '(liff.init: ' + initMs + ' ms / isInClient: ' + liff.isInClient() + ')\n\n' +
+            'HTTP ' + res.status + '\n' + text
+          );
+        } catch (err) {
+          show('エラー: ' + (err && err.message ? err.message : String(err)) + '\n\n' + JSON.stringify(err));
+        }
+      })();
+    </script>
+  </body>
+</html>
