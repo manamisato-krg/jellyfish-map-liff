@@ -2,101 +2,263 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>くらげマップ（診断版 diag-v2 POST）</title>
-    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <title>くらげマップ</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
-      body { font-family: -apple-system, sans-serif; padding: 16px; line-height: 1.7; }
-      #out { white-space: pre-wrap; word-break: break-all; background: #f4f4f4;
-             padding: 12px; border-radius: 8px; font-size: 13px; }
-      .ms { font-size: 22px; font-weight: bold; }
-      .path { display:inline-block; padding:2px 8px; border-radius:6px; font-size:13px; }
-      .auth { background:#ffe0b2; } .fast { background:#c8e6c9; }
-      .ver { color:#888; font-size:12px; }
-      button { font-size:15px; padding:8px 14px; margin-top:10px; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; font-family: -apple-system, sans-serif; }
+      #app { display: flex; flex-direction: column; height: 100%; }
+
+      #panel { background: #fff; border-bottom: 1px solid #ddd; padding: 8px 10px;
+               max-height: 42vh; overflow-y: auto; font-size: 13px; }
+      #panel h4 { margin: 6px 0 4px; font-size: 12px; color: #555; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+      label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+      input[type="date"] { font-size: 13px; padding: 2px 4px; }
+      .amt { padding: 2px 8px; border-radius: 12px; color: #fff; font-size: 12px; }
+
+      #map { flex: 1; }
+      #note { padding: 4px 10px; font-size: 12px; color: #888; }
+
+      #gate { display: none; flex: 1; flex-direction: column; align-items: center;
+              justify-content: center; text-align: center; padding: 24px; gap: 16px; }
+      #gate p { font-size: 15px; line-height: 1.8; color: #333; }
+      #gate a { display: inline-block; background: #06c755; color: #fff; text-decoration: none;
+                padding: 12px 24px; border-radius: 8px; font-size: 16px; font-weight: bold; }
+
+      .legend { background: #fff; padding: 6px 8px; border-radius: 6px; font-size: 12px;
+                line-height: 1.6; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+      .legend .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+                     margin-right: 4px; vertical-align: -1px; border: 1px solid #333; }
+      .pop b { display: inline-block; min-width: 3em; color: #666; }
+      .pop img { max-width: 180px; border-radius: 6px; margin-top: 6px; display: block; }
     </style>
   </head>
   <body>
-    <h3>points 診断版 <span class="ver">diag-v2 POST</span></h3>
-    <div id="out">起動中...</div>
-    <button id="clear">保存トークンを消して再取得</button>
+    <div id="app">
+      <div id="panel">
+        <div id="loadmsg" style="color:#888;">地図を準備中…（データは自動で表示されます）</div>
+        <div id="filters" style="display:none;">
+          <h4>種類</h4>
+          <div class="row" id="f-species"></div>
+          <h4>量</h4>
+          <div class="row" id="f-amount"></div>
+          <h4>期間</h4>
+          <div class="row">
+            <input type="date" id="f-start"> 〜 <input type="date" id="f-end">
+            <button id="f-reset" style="font-size:12px;">期間クリア</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="map"></div>
+      <div id="note">地図データ: <a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a></div>
+
+      <div id="gate">
+        <p>この地図は<b>LINE友だち限定</b>です。<br>友だち追加すると閲覧できます。</p>
+        <a id="addfriend" href="#">＋ 友だち追加</a>
+      </div>
+    </div>
 
     <script>
-      // ▼▼▼ ここ2行だけ、ご自分の値に書き換えてください ▼▼▼
-      const LIFF_ID  = '2010758249-AYD6mxoZ';
-      const EXEC_URL = 'https://script.google.com/macros/s/AKfycbwISn3Ac74HIN1TcxJwH6l5Mv3MNRd_VDHyfZdfm6Pjl8tsx2YMyMGjszNFA0DXvH3TQw/exec';
+      // ▼▼▼ ここ3行だけ、ご自分の値に書き換えてください ▼▼▼
+      const LIFF_ID   = '2010758249-AYD6mxoZ';
+      const EXEC_URL   = 'https://script.google.com/macros/s/AKfycbwISn3Ac74HIN1TcxJwH6l5Mv3MNRd_VDHyfZdfm6Pjl8tsx2YMyMGjszNFA0DXvH3TQw/exec';
+      const ADD_FRIEND_URL = 'https://lin.ee/8tDItwO';   // LINE公式アカウントの「友だち追加URL」(https://lin.ee/... など)
       // ▲▲▲ 書き換えるのはここまで ▲▲▲
 
-      const out = document.getElementById('out');
-      const show = (s) => { out.innerHTML = s; };
       const SID_KEY = 'jellyfish_sid';
+      const AMOUNT_COLORS = { '少': '#4da6ff', '中': '#ff9900', '多': '#e60000' };
+      const AMOUNT_ORDER = ['少', '中', '多'];
+      const DEFAULT_COLOR = '#999999';
 
-      document.getElementById('clear').onclick = () => {
-        localStorage.removeItem(SID_KEY);
-        location.reload();
+      // ---------- ① 地図を即座に初期化（liff.initを待たない） ----------
+      const map = L.map('map', { zoomControl: true }).setView([36.2, 138.2], 5);
+      L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png', {
+        maxZoom: 18,
+        attribution: "<a href='https://maps.gsi.go.jp/development/ichiran.html' target='_blank' rel='noopener'>国土地理院</a>"
+      }).addTo(map);
+
+      const markerLayer = L.layerGroup().addTo(map);
+
+      const legend = L.control({ position: 'bottomright' });
+      legend.onAdd = function () {
+        const div = L.DomUtil.create('div', 'legend');
+        div.innerHTML =
+          '<div><span class="dot" style="background:#4da6ff"></span>少' +
+          ' <span class="dot" style="background:#ff9900"></span>中' +
+          ' <span class="dot" style="background:#e60000"></span>多</div>' +
+          '<div><span class="dot" style="background:#fff;border-style:dashed"></span>破線＝未同定</div>';
+        return div;
       };
+      legend.addTo(map);
 
+      let allPoints = [];
+
+      // ---------- ② 並行して LIFF初期化 → points取得 ----------
+      (async () => {
+        try {
+          await liff.init({ liffId: LIFF_ID });
+          if (!liff.isLoggedIn()) { liff.login(); return; }
+          const data = await getPoints();
+
+          if (data && data.ok && Array.isArray(data.points)) {
+            allPoints = data.points;
+            buildFilters();
+            document.getElementById('loadmsg').style.display = 'none';
+            document.getElementById('filters').style.display = 'block';
+            renderMarkers();
+          } else if (data && data.error === 'not_friend') {
+            showGate();
+          } else {
+            document.getElementById('loadmsg').textContent =
+              'データを取得できませんでした（' + (data ? data.error : '不明') + '）';
+          }
+        } catch (err) {
+          document.getElementById('loadmsg').textContent = 'エラー: ' + (err && err.message ? err.message : String(err));
+        }
+      })();
+
+      // ---------- 通信（POST。GETはLINE内ブラウザでキャッシュ失敗するため） ----------
       async function postPoints(payload) {
-        const t0 = performance.now();
         const res = await fetch(EXEC_URL + '?api=points', {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify(payload),
           cache: 'no-store'
         });
-        const text = await res.text();
-        const ms = Math.round(performance.now() - t0);
-        let json = null;
-        try { json = JSON.parse(text); } catch (e) {}
-        return { status: res.status, text: text, json: json, ms: ms };
+        return await res.json();
+      }
+      async function getPoints() {
+        const sid = localStorage.getItem(SID_KEY) || '';
+        if (sid) {
+          try {
+            const j = await postPoints({ sid: sid });
+            if (j && j.ok) return j;
+          } catch (e) { /* 認証パスへ */ }
+          localStorage.removeItem(SID_KEY);
+        }
+        const at = liff.getAccessToken();
+        const j = await postPoints({ token: at });
+        if (j && j.token) localStorage.setItem(SID_KEY, j.token);
+        return j;
       }
 
-      (async () => {
-        try {
-          await liff.init({ liffId: LIFF_ID });
-          if (!liff.isLoggedIn()) { liff.login(); return; }
+      // ---------- 友だち案内 ----------
+      function showGate() {
+        document.getElementById('panel').style.display = 'none';
+        document.getElementById('map').style.display = 'none';
+        document.getElementById('note').style.display = 'none';
+        const a = document.getElementById('addfriend');
+        if (ADD_FRIEND_URL && ADD_FRIEND_URL.indexOf('http') === 0) a.href = ADD_FRIEND_URL;
+        document.getElementById('gate').style.display = 'flex';
+      }
 
-          const sid = localStorage.getItem(SID_KEY) || '';
-          let r = null, usedFast = false, fastLog = [];
+      // ---------- フィルタUI ----------
+      function buildFilters() {
+        const set = {};
+        allPoints.forEach(function (p) { set[p.species || '未同定'] = true; });
+        set['未同定'] = true;
+        const names = Object.keys(set).sort(function (a, b) {
+          if (a === '未同定') return 1;
+          if (b === '未同定') return -1;
+          return a.localeCompare(b, 'ja');
+        });
+        const sp = document.getElementById('f-species');
+        sp.innerHTML = '';
+        names.forEach(function (name) {
+          const lbl = document.createElement('label');
+          lbl.innerHTML = '<input type="checkbox" class="fsp" value="' + escAttr(name) + '" checked>' + escHtml(name);
+          sp.appendChild(lbl);
+        });
 
-          if (sid) {
-            try {
-              r = await postPoints({ sid: sid });
-              usedFast = true;
-              fastLog.push('成功 (' + r.ms + 'ms)');
-            } catch (e) {
-              fastLog.push((e && e.name ? e.name : '?') + ' / ' + (e && e.message ? e.message : String(e)));
-              localStorage.removeItem(SID_KEY);
-              r = null;
-            }
-          } else {
-            fastLog.push('sidなし（高速パス未実行）');
+        const am = document.getElementById('f-amount');
+        am.innerHTML = '';
+        AMOUNT_ORDER.forEach(function (a) {
+          const lbl = document.createElement('label');
+          lbl.innerHTML = '<input type="checkbox" class="famt" value="' + a + '" checked>' +
+                          '<span class="amt" style="background:' + AMOUNT_COLORS[a] + '">' + a + '</span>';
+          am.appendChild(lbl);
+        });
+
+        document.querySelectorAll('.fsp, .famt').forEach(function (el) {
+          el.addEventListener('change', renderMarkers);
+        });
+        document.getElementById('f-start').addEventListener('change', renderMarkers);
+        document.getElementById('f-end').addEventListener('change', renderMarkers);
+        document.getElementById('f-reset').addEventListener('click', function () {
+          document.getElementById('f-start').value = '';
+          document.getElementById('f-end').value = '';
+          renderMarkers();
+        });
+      }
+
+      // ---------- ③ マーカー描画（フィルタ適用。再fetchしない） ----------
+      function renderMarkers() {
+        const speciesOn = {};
+        document.querySelectorAll('.fsp:checked').forEach(function (el) { speciesOn[el.value] = true; });
+        const amountOn = {};
+        document.querySelectorAll('.famt:checked').forEach(function (el) { amountOn[el.value] = true; });
+        const start = document.getElementById('f-start').value;
+        const end = document.getElementById('f-end').value;
+
+        markerLayer.clearLayers();
+        const bounds = [];
+
+        allPoints.forEach(function (p) {
+          const sp = p.species || '未同定';
+          if (!speciesOn[sp]) return;
+          if (p.amount && !amountOn[p.amount]) return;
+
+          const d = (p.datetime || '').slice(0, 10);
+          if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+            if (start && d < start) return;
+            if (end && d > end) return;
           }
 
-          if (!r) {
-            const at = liff.getAccessToken();
-            r = await postPoints({ token: at });
-            usedFast = false;
-            if (r.json && r.json.token) localStorage.setItem(SID_KEY, r.json.token);
-          }
+          const isUnknown = (sp === '未同定');
+          const marker = L.circleMarker([p.lat, p.lng], {
+            radius: 8,
+            fillColor: AMOUNT_COLORS[p.amount] || DEFAULT_COLOR,
+            fillOpacity: 0.85,
+            color: isUnknown ? '#333' : '#222',
+            weight: isUnknown ? 2 : 1,
+            dashArray: isUnknown ? '4 3' : null
+          });
+          marker.bindPopup(popupHtml(p));
+          markerLayer.addLayer(marker);
+          bounds.push([p.lat, p.lng]);
+        });
 
-          const pathLabel = usedFast
-            ? '<span class="path fast">高速パス</span>'
-            : '<span class="path auth">認証パス</span>';
-          const count = (r.json && r.json.points) ? r.json.points.length : '-';
+        if (bounds.length) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+      }
 
-          show(
-            '<div class="ms">' + r.ms + ' ms</div>' + pathLabel +
-            '\n\n【高速パスの結果】\n' + fastLog.join('\n') +
-            '\n\nHTTP ' + r.status + ' / ok: ' + (r.json ? r.json.ok : '(parse失敗)') +
-            ' / 件数: ' + count +
-            '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし') +
-            '\n\n--- レスポンス全文 ---\n' + r.text
-          );
-        } catch (err) {
-          show('致命エラー: ' + (err && err.message ? err.message : String(err)));
-        }
-      })();
+      function popupHtml(p) {
+        let html = '<div class="pop">';
+        if (p.datetime) html += '<div><b>日時</b>' + escHtml(p.datetime) + '</div>';
+        if (p.amount)   html += '<div><b>量</b>' + escHtml(p.amount) + '</div>';
+        html += '<div><b>種類</b>' + escHtml(p.species || '未同定') + '</div>';
+        if (p.note)     html += '<div><b>備考</b>' + escHtml(p.note) + '</div>';
+        const thumb = driveThumb(p.image);
+        if (thumb) html += '<img src="' + escAttr(thumb) + '" alt="写真" loading="lazy">';
+        html += '</div>';
+        return html;
+      }
+
+      function driveThumb(url) {
+        if (!url) return '';
+        const m = String(url).match(/[-\w]{25,}/);
+        return m ? ('https://drive.google.com/thumbnail?id=' + m[0] + '&sz=w200') : '';
+      }
+
+      function escHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+      }
+      function escAttr(s) { return escHtml(s); }
     </script>
   </body>
 </html>
