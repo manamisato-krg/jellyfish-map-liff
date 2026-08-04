@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>くらげマップ（診断版 diag-v1）</title>
+    <title>くらげマップ（診断版 diag-v2 POST）</title>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
     <style>
       body { font-family: -apple-system, sans-serif; padding: 16px; line-height: 1.7; }
@@ -17,7 +17,7 @@
     </style>
   </head>
   <body>
-    <h3>points 診断版 <span class="ver">diag-v1</span></h3>
+    <h3>points 診断版 <span class="ver">diag-v2 POST</span></h3>
     <div id="out">起動中...</div>
     <button id="clear">保存トークンを消して再取得</button>
 
@@ -36,9 +36,14 @@
         location.reload();
       };
 
-      async function doFetch(url) {
+      async function postPoints(payload) {
         const t0 = performance.now();
-        const res = await fetch(url + '&_=' + Date.now(), { cache: 'no-store' });
+        const res = await fetch(EXEC_URL + '?api=points', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+          cache: 'no-store'
+        });
         const text = await res.text();
         const ms = Math.round(performance.now() - t0);
         let json = null;
@@ -52,28 +57,25 @@
           if (!liff.isLoggedIn()) { liff.login(); return; }
 
           const sid = localStorage.getItem(SID_KEY) || '';
-          const fastUrl = EXEC_URL + '?api=points&sid=' + encodeURIComponent(sid);
           let r = null, usedFast = false, fastLog = [];
 
           if (sid) {
-            for (let a = 1; a <= 3 && !r; a++) {
-              try {
-                r = await doFetch(fastUrl);
-                usedFast = true;
-                fastLog.push('試行' + a + ': 成功 (' + r.ms + 'ms)');
-              } catch (e) {
-                fastLog.push('試行' + a + ': ' + (e && e.name ? e.name : '?') + ' / ' + (e && e.message ? e.message : String(e)));
-                await new Promise(res => setTimeout(res, 300));
-              }
+            try {
+              r = await postPoints({ sid: sid });
+              usedFast = true;
+              fastLog.push('成功 (' + r.ms + 'ms)');
+            } catch (e) {
+              fastLog.push((e && e.name ? e.name : '?') + ' / ' + (e && e.message ? e.message : String(e)));
+              localStorage.removeItem(SID_KEY);
+              r = null;
             }
-            if (!r) localStorage.removeItem(SID_KEY);
           } else {
             fastLog.push('sidなし（高速パス未実行）');
           }
 
           if (!r) {
             const at = liff.getAccessToken();
-            r = await doFetch(EXEC_URL + '?api=points&token=' + encodeURIComponent(at));
+            r = await postPoints({ token: at });
             usedFast = false;
             if (r.json && r.json.token) localStorage.setItem(SID_KEY, r.json.token);
           }
@@ -85,11 +87,11 @@
 
           show(
             '<div class="ms">' + r.ms + ' ms</div>' + pathLabel +
-            '\n\nsid長: ' + sid.length + ' / 高速URL長: ' + (sid ? (fastUrl.length + 16) : 0) +
             '\n\n【高速パスの結果】\n' + fastLog.join('\n') +
             '\n\nHTTP ' + r.status + ' / ok: ' + (r.json ? r.json.ok : '(parse失敗)') +
             ' / 件数: ' + count +
-            '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし')
+            '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし') +
+            '\n\n--- レスポンス全文 ---\n' + r.text
           );
         } catch (err) {
           show('致命エラー: ' + (err && err.message ? err.message : String(err)));
