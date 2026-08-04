@@ -22,8 +22,8 @@
 
     <script>
       // ▼▼▼ ここ2行だけ、ご自分の値に書き換えてください ▼▼▼
-      const LIFF_ID  = '2010758249-AYD6mxoZ';
-      const EXEC_URL = 'https://script.google.com/macros/s/AKfycbwISn3Ac74HIN1TcxJwH6l5Mv3MNRd_VDHyfZdfm6Pjl8tsx2YMyMGjszNFA0DXvH3TQw/exec';
+      const LIFF_ID  = 'ここにLIFF_IDを貼る';
+      const EXEC_URL = 'ここにGASのexec URLを貼る';
       // ▲▲▲ 書き換えるのはここまで ▲▲▲
 
       const out = document.getElementById('out');
@@ -35,40 +35,58 @@
         location.reload();
       };
 
+      // 1回のfetchを実行して {status, text, json, ms} を返す
+      async function doFetch(url) {
+        const t0 = performance.now();
+        const res = await fetch(url + '&_=' + Date.now(), { cache: 'no-store' });
+        const text = await res.text();
+        const ms = Math.round(performance.now() - t0);
+        let json = null;
+        try { json = JSON.parse(text); } catch (e) {}
+        return { status: res.status, text: text, json: json, ms: ms };
+      }
+
       (async () => {
         try {
           await liff.init({ liffId: LIFF_ID });
           if (!liff.isLoggedIn()) { liff.login(); return; }
 
-          const accessToken = liff.getAccessToken();
           const sid = localStorage.getItem(SID_KEY) || '';
+          let r = null;
+          let usedFast = false;
 
-          const t0 = performance.now();
-          let url = EXEC_URL + '?api=points&token=' + encodeURIComponent(accessToken);
-          if (sid) url += '&sid=' + encodeURIComponent(sid);
-          url += '&_=' + Date.now();   // キャッシュ回避（iOSのLINE内ブラウザ対策）
-          const res = await fetch(url, { cache: 'no-store' });
-          const text = await res.text();
-          const ms = Math.round(performance.now() - t0);
+          // 1) 高速パス：sid があれば sid だけで叩く（アクセストークンは載せない＝URLが短い）
+          if (sid) {
+            try {
+              r = await doFetch(EXEC_URL + '?api=points&sid=' + encodeURIComponent(sid));
+              usedFast = true;
+            } catch (e) {
+              // 高速パスが通信失敗したら sid を捨てて認証パスへ
+              localStorage.removeItem(SID_KEY);
+              r = null;
+            }
+          }
 
-          let json = null;
-          try { json = JSON.parse(text); } catch (e) {}
+          // 2) 認証パス：sid が無い or 高速パス失敗時。アクセストークンで認証
+          if (!r) {
+            const accessToken = liff.getAccessToken();
+            r = await doFetch(EXEC_URL + '?api=points&token=' + encodeURIComponent(accessToken));
+            usedFast = false;
+            if (r.json && r.json.token) localStorage.setItem(SID_KEY, r.json.token);
+          }
 
-          if (json && json.token) localStorage.setItem(SID_KEY, json.token);
-
-          const usedFast = !!(json && json.cached);
           const pathLabel = usedFast
             ? '<span class="path fast">高速パス（認証スキップ）</span>'
-            : '<span class="path auth">認証あり（初回 or トークン失効）</span>';
+            : '<span class="path auth">認証あり（初回 or 失効・フォールバック）</span>';
+          const count = (r.json && r.json.points) ? r.json.points.length : '-';
 
-          const count = (json && json.points) ? json.points.length : '-';
           show(
-            '<div class="ms">' + ms + ' ms</div>' + pathLabel +
-            '\n\nHTTP ' + res.status +
-            '\nok: ' + (json ? json.ok : '(JSON parse失敗)') +
+            '<div class="ms">' + r.ms + ' ms</div>' + pathLabel +
+            '\n\nHTTP ' + r.status +
+            '\nok: ' + (r.json ? r.json.ok : '(JSON parse失敗)') +
             '\n件数(points.length): ' + count +
             '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし') +
-            '\n\n--- レスポンス全文 ---\n' + text
+            '\n\n--- レスポンス全文 ---\n' + r.text
           );
         } catch (err) {
           show('エラー: ' + (err && err.message ? err.message : String(err)));
