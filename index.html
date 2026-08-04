@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>くらげマップ（points疎通テスト）</title>
+    <title>くらげマップ（診断版 diag-v1）</title>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
     <style>
       body { font-family: -apple-system, sans-serif; padding: 16px; line-height: 1.7; }
@@ -12,11 +12,12 @@
       .ms { font-size: 22px; font-weight: bold; }
       .path { display:inline-block; padding:2px 8px; border-radius:6px; font-size:13px; }
       .auth { background:#ffe0b2; } .fast { background:#c8e6c9; }
+      .ver { color:#888; font-size:12px; }
       button { font-size:15px; padding:8px 14px; margin-top:10px; }
     </style>
   </head>
   <body>
-    <h3>points 疎通テスト</h3>
+    <h3>points 診断版 <span class="ver">diag-v1</span></h3>
     <div id="out">起動中...</div>
     <button id="clear">保存トークンを消して再取得</button>
 
@@ -35,7 +36,6 @@
         location.reload();
       };
 
-      // 1回のfetchを実行して {status, text, json, ms} を返す
       async function doFetch(url) {
         const t0 = performance.now();
         const res = await fetch(url + '&_=' + Date.now(), { cache: 'no-store' });
@@ -52,44 +52,47 @@
           if (!liff.isLoggedIn()) { liff.login(); return; }
 
           const sid = localStorage.getItem(SID_KEY) || '';
-          let r = null;
-          let usedFast = false;
+          const fastUrl = EXEC_URL + '?api=points&sid=' + encodeURIComponent(sid);
+          let r = null, usedFast = false, fastLog = [];
 
-          // 1) 高速パス：sid があれば sid だけで叩く（アクセストークンは載せない＝URLが短い）
           if (sid) {
-            try {
-              r = await doFetch(EXEC_URL + '?api=points&sid=' + encodeURIComponent(sid));
-              usedFast = true;
-            } catch (e) {
-              // 高速パスが通信失敗したら sid を捨てて認証パスへ
-              localStorage.removeItem(SID_KEY);
-              r = null;
+            for (let a = 1; a <= 3 && !r; a++) {
+              try {
+                r = await doFetch(fastUrl);
+                usedFast = true;
+                fastLog.push('試行' + a + ': 成功 (' + r.ms + 'ms)');
+              } catch (e) {
+                fastLog.push('試行' + a + ': ' + (e && e.name ? e.name : '?') + ' / ' + (e && e.message ? e.message : String(e)));
+                await new Promise(res => setTimeout(res, 300));
+              }
             }
+            if (!r) localStorage.removeItem(SID_KEY);
+          } else {
+            fastLog.push('sidなし（高速パス未実行）');
           }
 
-          // 2) 認証パス：sid が無い or 高速パス失敗時。アクセストークンで認証
           if (!r) {
-            const accessToken = liff.getAccessToken();
-            r = await doFetch(EXEC_URL + '?api=points&token=' + encodeURIComponent(accessToken));
+            const at = liff.getAccessToken();
+            r = await doFetch(EXEC_URL + '?api=points&token=' + encodeURIComponent(at));
             usedFast = false;
             if (r.json && r.json.token) localStorage.setItem(SID_KEY, r.json.token);
           }
 
           const pathLabel = usedFast
-            ? '<span class="path fast">高速パス（認証スキップ）</span>'
-            : '<span class="path auth">認証あり（初回 or 失効・フォールバック）</span>';
+            ? '<span class="path fast">高速パス</span>'
+            : '<span class="path auth">認証パス</span>';
           const count = (r.json && r.json.points) ? r.json.points.length : '-';
 
           show(
             '<div class="ms">' + r.ms + ' ms</div>' + pathLabel +
-            '\n\nHTTP ' + r.status +
-            '\nok: ' + (r.json ? r.json.ok : '(JSON parse失敗)') +
-            '\n件数(points.length): ' + count +
-            '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし') +
-            '\n\n--- レスポンス全文 ---\n' + r.text
+            '\n\nsid長: ' + sid.length + ' / 高速URL長: ' + (sid ? (fastUrl.length + 16) : 0) +
+            '\n\n【高速パスの結果】\n' + fastLog.join('\n') +
+            '\n\nHTTP ' + r.status + ' / ok: ' + (r.json ? r.json.ok : '(parse失敗)') +
+            ' / 件数: ' + count +
+            '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし')
           );
         } catch (err) {
-          show('エラー: ' + (err && err.message ? err.message : String(err)));
+          show('致命エラー: ' + (err && err.message ? err.message : String(err)));
         }
       })();
     </script>
