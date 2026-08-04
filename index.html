@@ -3,54 +3,74 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>LIFF接続テスト</title>
+    <title>くらげマップ（points疎通テスト）</title>
     <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
     <style>
       body { font-family: -apple-system, sans-serif; padding: 16px; line-height: 1.7; }
       #out { white-space: pre-wrap; word-break: break-all; background: #f4f4f4;
-             padding: 12px; border-radius: 8px; font-size: 14px; }
-      .ms { font-size: 24px; font-weight: bold; }
+             padding: 12px; border-radius: 8px; font-size: 13px; }
+      .ms { font-size: 22px; font-weight: bold; }
+      .path { display:inline-block; padding:2px 8px; border-radius:6px; font-size:13px; }
+      .auth { background:#ffe0b2; } .fast { background:#c8e6c9; }
+      button { font-size:15px; padding:8px 14px; margin-top:10px; }
     </style>
   </head>
   <body>
-    <h3>LIFF接続テスト</h3>
+    <h3>points 疎通テスト</h3>
     <div id="out">起動中...</div>
+    <button id="clear">保存トークンを消して再取得</button>
 
     <script>
       // ▼▼▼ ここ2行だけ、ご自分の値に書き換えてください ▼▼▼
-      const LIFF_ID  = '2010758249-AYD6mxoZ';                 // 例: 2001234567-AbCdEfGh
-      const EXEC_URL = 'https://script.google.com/macros/s/AKfycbwISn3Ac74HIN1TcxJwH6l5Mv3MNRd_VDHyfZdfm6Pjl8tsx2YMyMGjszNFA0DXvH3TQw/exec';           // 例: https://script.google.com/macros/s/xxxx/exec
+      const LIFF_ID  = '2010758249-AYD6mxoZ';
+      const EXEC_URL = 'https://script.google.com/macros/s/AKfycbwISn3Ac74HIN1TcxJwH6l5Mv3MNRd_VDHyfZdfm6Pjl8tsx2YMyMGjszNFA0DXvH3TQw/exec';
       // ▲▲▲ 書き換えるのはここまで ▲▲▲
 
       const out = document.getElementById('out');
       const show = (s) => { out.innerHTML = s; };
+      const SID_KEY = 'jellyfish_sid';
+
+      document.getElementById('clear').onclick = () => {
+        localStorage.removeItem(SID_KEY);
+        location.reload();
+      };
 
       (async () => {
         try {
-          show('① liff.init 開始');
-          const initStart = performance.now();
           await liff.init({ liffId: LIFF_ID });
-          const initMs = Math.round(performance.now() - initStart);
-          show('② liff.init 完了 (' + initMs + ' ms)');
+          if (!liff.isLoggedIn()) { liff.login(); return; }
 
-          if (!liff.isLoggedIn()) { show('③ 未ログイン→login()'); liff.login(); return; }
+          const accessToken = liff.getAccessToken();
+          const sid = localStorage.getItem(SID_KEY) || '';
 
           const t0 = performance.now();
-          const token = liff.getAccessToken();
-          show('④ token取得: ' + (token ? 'OK' : 'null') + ' / fetch開始');
-          if (!token) { show('アクセストークンが取得できませんでした'); return; }
-
-          const res = await fetch(EXEC_URL + '?api=check&token=' + encodeURIComponent(token));
+          let url = EXEC_URL + '?api=points&token=' + encodeURIComponent(accessToken);
+          if (sid) url += '&sid=' + encodeURIComponent(sid);
+          const res = await fetch(url);
           const text = await res.text();
           const ms = Math.round(performance.now() - t0);
 
+          let json = null;
+          try { json = JSON.parse(text); } catch (e) {}
+
+          if (json && json.token) localStorage.setItem(SID_KEY, json.token);
+
+          const usedFast = !!(json && json.cached);
+          const pathLabel = usedFast
+            ? '<span class="path fast">高速パス（認証スキップ）</span>'
+            : '<span class="path auth">認証あり（初回 or トークン失効）</span>';
+
+          const count = (json && json.points) ? json.points.length : '-';
           show(
-            '<div class="ms">' + ms + ' ms</div>' +
-            '(liff.init: ' + initMs + ' ms / isInClient: ' + liff.isInClient() + ')\n\n' +
-            'HTTP ' + res.status + '\n' + text
+            '<div class="ms">' + ms + ' ms</div>' + pathLabel +
+            '\n\nHTTP ' + res.status +
+            '\nok: ' + (json ? json.ok : '(JSON parse失敗)') +
+            '\n件数(points.length): ' + count +
+            '\n保存中トークン: ' + (localStorage.getItem(SID_KEY) ? 'あり' : 'なし') +
+            '\n\n--- レスポンス全文 ---\n' + text
           );
         } catch (err) {
-          show('エラー: ' + (err && err.message ? err.message : String(err)) + '\n\n' + JSON.stringify(err));
+          show('エラー: ' + (err && err.message ? err.message : String(err)));
         }
       })();
     </script>
