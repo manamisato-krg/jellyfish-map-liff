@@ -46,7 +46,8 @@
           const t0 = performance.now();
           let url = EXEC_URL + '?api=points&token=' + encodeURIComponent(accessToken);
           if (sid) url += '&sid=' + encodeURIComponent(sid);
-          const res = await fetch(url);
+          url += '&_=' + Date.now();   // キャッシュ回避（iOSのLINE内ブラウザ対策）
+          const res = await fetch(url, { cache: 'no-store' });
           const text = await res.text();
           const ms = Math.round(performance.now() - t0);
 
