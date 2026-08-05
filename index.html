@@ -71,8 +71,8 @@
       // ▲▲▲ 書き換えるのはここまで ▲▲▲
 
       const SID_KEY = 'jellyfish_sid';
-      const AMOUNT_COLORS = { '少': '#4da6ff', '中': '#ff9900', '多': '#e60000' };
-      const AMOUNT_ORDER = ['少', '中', '多'];
+      const AMOUNT_COLORS = { '少ない': '#4da6ff', '多い': '#ff9900', '困るくらい': '#e60000' };
+      const AMOUNT_ORDER = ['少ない', '多い', '困るくらい'];
       const DEFAULT_COLOR = '#999999';
 
       // ---------- ① 地図を即座に初期化（liff.initを待たない） ----------
@@ -88,9 +88,9 @@
       legend.onAdd = function () {
         const div = L.DomUtil.create('div', 'legend');
         div.innerHTML =
-          '<div><span class="dot" style="background:#4da6ff"></span>少' +
-          ' <span class="dot" style="background:#ff9900"></span>中' +
-          ' <span class="dot" style="background:#e60000"></span>多</div>' +
+          '<div><span class="dot" style="background:#4da6ff"></span>少ない' +
+          ' <span class="dot" style="background:#ff9900"></span>多い' +
+          ' <span class="dot" style="background:#e60000"></span>困るくらい</div>' +
           '<div><span class="dot" style="background:#fff;border-style:dashed"></span>破線＝未同定</div>';
         return div;
       };
